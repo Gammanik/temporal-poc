@@ -9,7 +9,6 @@ import org.example.activity.FraudCheckActivity
 import org.example.model.Decision
 import org.example.model.LoanApplication
 import org.example.model.LoanResult
-import org.slf4j.LoggerFactory
 import java.time.Duration
 
 class LoanApplicationWorkflowImpl : LoanApplicationWorkflow {

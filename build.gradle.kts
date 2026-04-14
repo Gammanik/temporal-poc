@@ -1,5 +1,8 @@
 plugins {
     kotlin("jvm") version "2.2.20"
+    kotlin("plugin.spring") version "2.2.20"
+    id("org.springframework.boot") version "3.4.1"
+    id("io.spring.dependency-management") version "1.1.7"
     application
 }
 
@@ -11,8 +14,13 @@ repositories {
 }
 
 dependencies {
+    // Spring Boot
+    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
+    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
+
+    // Temporal
     implementation("io.temporal:temporal-sdk:1.26.0")
-    implementation("org.slf4j:slf4j-simple:2.0.9")
 
     testImplementation(kotlin("test"))
     testImplementation("io.temporal:temporal-testing:1.26.0")
