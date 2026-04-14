@@ -4,6 +4,7 @@ services:
     environment:
       POSTGRES_USER: temporal
       POSTGRES_PASSWORD: temporal
+      POSTGRES_DB: temporal
     ports:
       - "5439:5432"
     volumes:
@@ -19,8 +20,8 @@ services:
     ports:
       - "7233:7233"
     environment:
-      - DB=postgresql
-      - DB_PORT=5439
+      - DB=postgres12
+      - DB_PORT=5432
       - POSTGRES_USER=temporal
       - POSTGRES_PWD=temporal
       - POSTGRES_SEEDS=postgres
