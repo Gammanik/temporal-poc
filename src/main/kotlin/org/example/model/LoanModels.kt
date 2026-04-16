@@ -27,9 +27,3 @@ data class LoanResult(
     val message: String,
     val contractId: String? = null
 )
-
-data class ManualReviewDecision(
-    val approved: Boolean,
-    val reviewedBy: String,
-    val notes: String
-)

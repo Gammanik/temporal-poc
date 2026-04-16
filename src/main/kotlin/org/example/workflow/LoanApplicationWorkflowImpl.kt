@@ -9,7 +9,6 @@ import org.example.activity.DecisionActivity
 import org.example.model.Decision
 import org.example.model.LoanApplication
 import org.example.model.LoanResult
-import org.example.model.ManualReviewDecision
 import java.time.Duration
 
 class LoanApplicationWorkflowImpl : LoanApplicationWorkflow {
