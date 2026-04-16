@@ -3,12 +3,13 @@ package org.example.workflow
 import io.temporal.activity.ActivityOptions
 import io.temporal.common.RetryOptions
 import io.temporal.workflow.Workflow
+import org.example.activity.ContractGenerationActivity
 import org.example.activity.CreditCheckActivity
 import org.example.activity.DecisionActivity
-import org.example.activity.FraudCheckActivity
 import org.example.model.Decision
 import org.example.model.LoanApplication
 import org.example.model.LoanResult
+import org.example.model.ManualReviewDecision
 import java.time.Duration
 
 class LoanApplicationWorkflowImpl : LoanApplicationWorkflow {
@@ -37,67 +38,107 @@ class LoanApplicationWorkflowImpl : LoanApplicationWorkflow {
             .build()
     )
 
-    private val fraudCheckActivity: FraudCheckActivity = Workflow.newActivityStub(
-        FraudCheckActivity::class.java,
+    private val contractGenerationActivity: ContractGenerationActivity = Workflow.newActivityStub(
+        ContractGenerationActivity::class.java,
         ActivityOptions.newBuilder()
-            .setStartToCloseTimeout(Duration.ofSeconds(15))
+            .setStartToCloseTimeout(Duration.ofSeconds(30))
             .build()
     )
 
     override fun processApplication(application: LoanApplication): LoanResult {
         logger.info("Starting loan application workflow for: {}", application.applicationId)
 
-        // V2: Fraud check (versioned - only runs for new workflows after v2 deployment)
-        val version = Workflow.getVersion("fraud-check", Workflow.DEFAULT_VERSION, 1)
-        if (version >= 1) {
-            logger.info("V2: Running fraud check for application: {}", application.applicationId)
-            val fraudResult = fraudCheckActivity.checkFraud(application)
+        // Main workflow loop to handle manual review retry
+        var creditScore = 0
+        var decision: Decision
+        var manualReviewAttempts = 0
+        val maxManualReviewAttempts = 5 // Prevent infinite loops
 
-            if (!fraudResult.passed) {
-                logger.warn(
-                    "Fraud check failed for application: {}, riskScore: {}",
-                    application.applicationId,
-                    fraudResult.riskScore
-                )
-                return LoanResult(
-                    applicationId = application.applicationId,
-                    decision = Decision.REJECTED,
-                    creditScore = 0,
-                    message = "Application rejected due to fraud risk (score: ${fraudResult.riskScore})"
-                )
+        while (manualReviewAttempts < maxManualReviewAttempts) {
+            // Step 1: Credit check (with automatic retries on failure)
+            logger.info("Running credit check for application: {} (attempt: {})",
+                application.applicationId, manualReviewAttempts + 1)
+            val creditResult = creditCheckActivity.checkCredit(application)
+            creditScore = creditResult.score
+            logger.info(
+                "Credit check completed for application: {}, score: {}",
+                application.applicationId,
+                creditScore
+            )
+
+            // Step 2: Make decision based on credit score
+            logger.info("Making decision for application: {}", application.applicationId)
+            decision = decisionActivity.makeDecision(application, creditScore)
+            logger.info("Decision for application {}: {}", application.applicationId, decision)
+
+            when (decision) {
+                Decision.APPROVED -> {
+                    // Generate contract for approved applications
+                    logger.info("Generating contract for approved application: {}", application.applicationId)
+                    val contractResult = contractGenerationActivity.generateContract(application)
+
+                    return LoanResult(
+                        applicationId = application.applicationId,
+                        decision = Decision.APPROVED,
+                        creditScore = creditScore,
+                        message = "Congratulations! Your loan application has been approved. Contract: ${contractResult.contractId}",
+                        contractId = contractResult.contractId
+                    )
+                }
+
+                Decision.REJECTED -> {
+                    logger.info("Application rejected: {}", application.applicationId)
+                    return LoanResult(
+                        applicationId = application.applicationId,
+                        decision = Decision.REJECTED,
+                        creditScore = creditScore,
+                        message = "We're sorry, your loan application has been rejected based on credit assessment."
+                    )
+                }
+
+                Decision.MANUAL_REVIEW -> {
+                    // Wait for manual review signal with 7-day timeout
+                    logger.info("Application requires manual review: {}", application.applicationId)
+                    manualReviewAttempts++
+
+                    try {
+                        // Wait for manual underwriting decision signal with 7-day timeout
+                        val reviewDecision = Workflow.await(Duration.ofDays(7)) {
+                            // This will be signaled from external system
+                            false // Placeholder - will be replaced by actual signal handling
+                        }
+
+                        // If signal received, loop back to credit check
+                        logger.info(
+                            "Manual review completed for application: {}, looping back to credit check",
+                            application.applicationId
+                        )
+                        continue
+
+                    } catch (e: Exception) {
+                        // Timeout occurred - auto-reject
+                        logger.warn(
+                            "Manual review timeout for application: {} after 7 days",
+                            application.applicationId
+                        )
+                        return LoanResult(
+                            applicationId = application.applicationId,
+                            decision = Decision.REJECTED,
+                            creditScore = creditScore,
+                            message = "Application auto-rejected due to manual review timeout (7 days)"
+                        )
+                    }
+                }
             }
-            logger.info("Fraud check passed for application: {}", application.applicationId)
         }
 
-        // Step 1: Credit check (with automatic retries on failure)
-        logger.info("Running credit check for application: {}", application.applicationId)
-        val creditResult = creditCheckActivity.checkCredit(application)
-        logger.info(
-            "Credit check completed for application: {}, score: {}",
-            application.applicationId,
-            creditResult.score
-        )
-
-        // Step 2: Make decision based on credit score
-        logger.info("Making decision for application: {}", application.applicationId)
-        val decision = decisionActivity.makeDecision(application, creditResult.score)
-
-        // Build result message
-        val message = when (decision) {
-            Decision.APPROVED -> "Congratulations! Your loan application has been approved."
-            Decision.REJECTED -> "We're sorry, your loan application has been rejected based on credit assessment."
-            Decision.MANUAL_REVIEW -> "Your application requires manual review by our underwriting team."
-        }
-
-        val result = LoanResult(
+        // Fallback if max manual review attempts reached
+        logger.error("Max manual review attempts reached for application: {}", application.applicationId)
+        return LoanResult(
             applicationId = application.applicationId,
-            decision = decision,
-            creditScore = creditResult.score,
-            message = message
+            decision = Decision.REJECTED,
+            creditScore = creditScore,
+            message = "Application rejected: Maximum manual review attempts exceeded"
         )
-
-        logger.info("Workflow completed for application: {}, decision: {}", application.applicationId, decision)
-
-        return result
     }
 }

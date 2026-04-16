@@ -23,10 +23,14 @@ class DecisionActivityImpl : DecisionActivity {
             creditScore
         )
 
+        // Decision logic matching Camunda implementation:
+        // >= 750: APPROVED
+        // >= 600 && < 680: MANUAL_REVIEW
+        // else: REJECTED
         val decision = when {
-            creditScore >= 700 -> Decision.APPROVED
-            creditScore < 500 -> Decision.REJECTED
-            else -> Decision.MANUAL_REVIEW
+            creditScore >= 750 -> Decision.APPROVED
+            creditScore >= 600 && creditScore < 680 -> Decision.MANUAL_REVIEW
+            else -> Decision.REJECTED
         }
 
         logger.info(
